@@ -1,9 +1,4 @@
-import {
-  ExchangeMobileAuthorizationCodeBody,
-  ExchangeMobileAuthorizationCodeResponse,
-  GetCurrentAuthUserResponse,
-  LogoutMobileSessionResponse,
-} from '@workspace/api-zod';
+import { GetCurrentAuthUserResponse } from '@workspace/api-zod';
 import { db, usersTable } from '@workspace/db';
 import { Router, type IRouter, type Request, type Response } from 'express';
 import * as oidc from 'openid-client';
@@ -245,13 +240,23 @@ router.get('/logout', async (req: Request, res: Response) => {
 router.post(
   '/mobile-auth/token-exchange',
   async (req: Request, res: Response) => {
-    const parsed = ExchangeMobileAuthorizationCodeBody.safeParse(req.body);
-    if (!parsed.success) {
+    const parsed = req.body as Record<string, unknown> | undefined;
+    if (
+      !parsed ||
+      typeof parsed.code !== 'string' ||
+      typeof parsed.code_verifier !== 'string' ||
+      typeof parsed.redirect_uri !== 'string' ||
+      typeof parsed.state !== 'string'
+    ) {
       res.status(400).json({ error: 'Missing or invalid required parameters' });
       return;
     }
 
-    const { code, code_verifier, redirect_uri, state, nonce } = parsed.data;
+    const code = parsed.code as string;
+    const code_verifier = parsed.code_verifier as string;
+    const redirect_uri = parsed.redirect_uri as string;
+    const state = parsed.state as string;
+    const nonce = typeof parsed.nonce === 'string' ? (parsed.nonce as string) : undefined;
 
     try {
       const config = await getOidcConfig();
@@ -293,7 +298,7 @@ router.post(
       };
 
       const sid = await createSession(sessionData);
-      res.json(ExchangeMobileAuthorizationCodeResponse.parse({ token: sid }));
+      res.json({ token: sid });
     } catch (err) {
       req.log.error(getSafeErrorMetadata(err), 'Mobile token exchange error');
       res.status(500).json({ error: 'Token exchange failed' });
@@ -306,7 +311,7 @@ router.post('/mobile-auth/logout', async (req: Request, res: Response) => {
   if (sid) {
     await deleteSession(sid);
   }
-  res.json(LogoutMobileSessionResponse.parse({ success: true }));
+  res.json({ success: true });
 });
 
 export default router;
